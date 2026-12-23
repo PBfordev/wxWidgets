@@ -10,6 +10,7 @@
 #ifndef _WX_QT_PRIVATE_COMPAT_H_
 #define _WX_QT_PRIVATE_COMPAT_H_
 
+#include <QtGui/QFont>
 #include <QtGui/QFontMetrics>
 
 // Hide the difference in name of QFontMetrics::width() in various Qt versions.
@@ -30,6 +31,17 @@ wxQtGetWidthFromMetrics(const QFontMetricsF& metrics, const QString& string)
     return metrics.horizontalAdvance( string );
 #else
     return metrics.width( string );
+#endif
+}
+
+// Mark all properties of the font as being explicitly set, so that none of them
+// is inherited from the parent widget when this font is used for a widget.
+inline void wxQtResolveAllFontProperties(QFont& font)
+{
+#if QT_VERSION_MAJOR >= 6
+    font.setResolveMask(QFont::AllPropertiesResolved);
+#else
+    font.resolve(QFont::AllPropertiesResolved);
 #endif
 }
 

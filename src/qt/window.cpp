@@ -62,6 +62,20 @@ void wxQtChangeRoleColour(QPalette::ColorRole role,
 }
 }
 
+// Set the font of the widget or, if the font is invalid, reset it to the one
+// inherited from its parent.
+static void wxQtSetWidgetFont(QWidget* widget, const wxFont& font)
+{
+    QFont qtFont = font.GetHandle();
+
+    // By default, Qt would still use the font of the parent for the properties
+    // not set explicitly, i.e. for all of them in the case of the default font.
+    if ( font.IsOk() )
+        wxQtResolveAllFontProperties(qtFont);
+
+    widget->setFont(qtFont);
+}
+
 extern wxSize wxQtGetBestSize(QWidget* qtWidget)
 {
     auto size = qtWidget->sizeHint();
@@ -518,7 +532,12 @@ void wxWindowQt::PostCreation(bool generic)
     // Similarly, only apply the font if it was explicitly set, as otherwise the
     // widget should use its default font or the one inherited from its parent.
     if ( m_hasFont )
-        GetHandle()->setFont( m_font.GetHandle() );
+        wxQtSetWidgetFont(GetHandle(), m_font);
+
+    // Do this even though Qt widgets inherit the font of their parent on their
+    // own, as GetFont() wouldn't know about it in the classes overriding
+    // GetDefaultAttributes().
+    InheritAttributes();
 
     if ( !IsThisEnabled() )
         DoEnable(false);
@@ -713,7 +732,7 @@ bool wxWindowQt::SetFont( const wxFont &font )
 
     if (GetHandle())
     {
-        GetHandle()->setFont( font.GetHandle() );
+        wxQtSetWidgetFont(GetHandle(), font);
     }
 
     return wxWindowBase::SetFont(font);
@@ -1452,9 +1471,12 @@ wxVisualAttributes wxWindowQt::GetDefaultAttributes() const
 {
     wxVisualAttributes attrs = wxWindowBase::GetDefaultAttributes();
 
-    // Use the colours of the native widget, if it already exists.
+    // Use the font and the colours of the native widget, if it already exists:
+    // this also takes into account those that it inherited from its parent.
     if ( const QWidget* const widget = GetHandle() )
     {
+        attrs.font = wxFont(widget->font());
+
         const QPalette& palette = widget->palette();
         attrs.colFg = wxColour(palette.windowText().color());
         attrs.colBg = wxColour(palette.window().color());
