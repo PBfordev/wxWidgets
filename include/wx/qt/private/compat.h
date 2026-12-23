@@ -23,6 +23,16 @@ wxQtGetWidthFromMetrics(const QFontMetrics& metrics, const QString& string)
 #endif
 }
 
+inline double
+wxQtGetWidthFromMetrics(const QFontMetricsF& metrics, const QString& string)
+{
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 11, 0))
+    return metrics.horizontalAdvance( string );
+#else
+    return metrics.width( string );
+#endif
+}
+
 // Hide the difference in getting Qt event position in various Qt versions.
 template<typename T>
 inline QPoint wxQtGetEventPosition(T* event)
