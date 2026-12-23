@@ -524,6 +524,20 @@ TEST_CASE_METHOD(WindowTestCase, "Window::Properties", "[window]")
     CHECK( m_window->GetId() == wxID_HIGHEST + 10 );
 }
 
+TEST_CASE_METHOD(WindowTestCase, "Window::Font", "[window][font]")
+{
+    const int sizeDefault = m_window->GetFont().GetPointSize();
+    CHECK( sizeDefault > 0 );
+
+    m_window->SetFont(wxFontInfo(30));
+    CHECK( m_window->GetFont().GetPointSize() == 30 );
+
+    // Setting an invalid font should restore the default one.
+    m_window->SetFont(wxNullFont);
+    CHECK( m_window->GetFont().IsOk() );
+    CHECK( m_window->GetFont().GetPointSize() == sizeDefault );
+}
+
 #if wxUSE_TOOLTIPS
 TEST_CASE_METHOD(WindowTestCase, "Window::ToolTip", "[window]")
 {

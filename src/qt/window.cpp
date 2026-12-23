@@ -515,7 +515,10 @@ void wxWindowQt::PostCreation(bool generic)
             wxQtChangeRoleColour(widget->foregroundRole(), widget, m_foregroundColour);
     }
 
-    GetHandle()->setFont( wxWindowBase::GetFont().GetHandle() );
+    // Similarly, only apply the font if it was explicitly set, as otherwise the
+    // widget should use its default font or the one inherited from its parent.
+    if ( m_hasFont )
+        GetHandle()->setFont( m_font.GetHandle() );
 
     if ( !IsThisEnabled() )
         DoEnable(false);
