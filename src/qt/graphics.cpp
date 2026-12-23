@@ -763,11 +763,12 @@ protected:
         : wxGraphicsContext(renderer),
           m_qtPainter(nullptr)
     {
+        EnableOffset();
     }
 
 public:
     wxQtGraphicsContext(wxGraphicsRenderer* renderer, QPaintDevice* device)
-        : wxGraphicsContext(renderer)
+        : wxQtGraphicsContext(renderer)
     {
         AttachPainter(new QPainter(device));
 
@@ -776,20 +777,20 @@ public:
     }
 
     wxQtGraphicsContext(wxGraphicsRenderer* renderer, const wxWindowDC& dc)
-        : wxGraphicsContext(renderer)
+        : wxQtGraphicsContext(renderer)
     {
         InitFromDC(dc);
     }
 
     wxQtGraphicsContext(wxGraphicsRenderer* renderer, const wxMemoryDC& dc)
-        : wxGraphicsContext(renderer)
+        : wxQtGraphicsContext(renderer)
     {
         InitFromDC(dc);
     }
 
 #if wxUSE_PRINTING_ARCHITECTURE
     wxQtGraphicsContext(wxGraphicsRenderer* renderer, const wxPrinterDC& dc)
-        : wxGraphicsContext(renderer)
+        : wxQtGraphicsContext(renderer)
     {
         InitFromDC(dc);
     }
@@ -797,7 +798,7 @@ public:
 #endif
 
     wxQtGraphicsContext(wxGraphicsRenderer* renderer, wxWindow *window)
-        : wxGraphicsContext(renderer)
+        : wxQtGraphicsContext(renderer)
     {
         m_qtPainter = static_cast<QPainter*>(window->QtGetPainter());
 
@@ -808,7 +809,7 @@ public:
 
     virtual bool ShouldOffset() const override
     {
-        if ( m_pen.IsNull() )
+        if ( !m_enableOffset || m_pen.IsNull() )
             return false;
 
         const auto& qpen = static_cast<wxQtPenData*>(m_pen.GetRefData())->GetPen();
