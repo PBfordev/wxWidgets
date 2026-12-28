@@ -481,13 +481,16 @@ void wxDateTime::Tm::AddDays(int dayDiff)
         dayDiff += GetNumOfDaysInMonth(year, mon);
     }
 
-    mday = (wxDateTime::wxDateTime_t)( mday + dayDiff );
-    while ( mday > GetNumOfDaysInMonth(year, mon) )
+    // the sum may not fit into wxDateTime_t until it is a day of the month
+    int day = mday + dayDiff;
+    while ( day > GetNumOfDaysInMonth(year, mon) )
     {
-        mday -= GetNumOfDaysInMonth(year, mon);
+        day -= GetNumOfDaysInMonth(year, mon);
 
         AddMonths(1);
     }
+
+    mday = (wxDateTime::wxDateTime_t)day;
 
     wxASSERT_MSG( mday > 0 && mday <= GetNumOfDaysInMonth(year, mon),
                   wxT("logic error") );

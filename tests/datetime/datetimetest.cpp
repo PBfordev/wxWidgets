@@ -1850,6 +1850,18 @@ TEST_CASE("wxDateTime::TimeArithmetics", "[datetime]")
     CHECK( ts1 - ts2  == wxTimeSpan::Seconds(25) );
 }
 
+TEST_CASE("wxDateTime::AddManyDays", "[datetime]")
+{
+    // Check that adding more days than fit into 16 bits works.
+    const wxDateTime dt(1, wxDateTime::Jan, 2000);
+
+    CHECK( dt + wxDateSpan::Days(65536) == wxDateTime(7, wxDateTime::Jun, 2179) );
+    CHECK( dt + wxDateSpan::Days(70000) == wxDateTime(27, wxDateTime::Aug, 2191) );
+    CHECK( dt + wxDateSpan::Weeks(10000) == wxDateTime(27, wxDateTime::Aug, 2191) );
+    CHECK( dt - wxDateSpan::Days(70000) == wxDateTime(7, wxDateTime::May, 1808) );
+    CHECK( dt + wxDateSpan::Days(65535) == wxDateTime(6, wxDateTime::Jun, 2179) );
+}
+
 TEST_CASE("wxDateTime::DSTBug", "[datetime]")
 {
     /////////////////////////
