@@ -123,7 +123,7 @@ void wxCursor::InitFromStock( wxStockCursor cursorId )
 //    case wxCURSOR_ARROW:
     case wxCURSOR_DEFAULT:     qt_cur = Qt::ArrowCursor;    break;
 //    case wxCURSOR_RIGHT_ARROW:
-    case wxCURSOR_HAND:        qt_cur = Qt::OpenHandCursor; break;
+    case wxCURSOR_HAND:        qt_cur = Qt::PointingHandCursor; break;
     case wxCURSOR_CROSS:       qt_cur = Qt::CrossCursor;    break;
     case wxCURSOR_SIZEWE:      qt_cur = Qt::SizeHorCursor;  break;
     case wxCURSOR_SIZENS:      qt_cur = Qt::SizeVerCursor;  break;
