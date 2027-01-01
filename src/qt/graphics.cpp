@@ -15,6 +15,7 @@
 
 #include <QApplication>
 #include <QBitmap>
+#include <QImage>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPicture>
@@ -1243,10 +1244,30 @@ class wxQtMeasuringContext : public wxQtGraphicsContext
 {
 public:
     wxQtMeasuringContext(wxGraphicsRenderer* renderer)
-        : wxQtGraphicsContext(renderer)
+        : wxQtGraphicsContext(renderer),
+          m_image(1, 1, QImage::Format_ARGB32_Premultiplied)
     {
-        AttachPainter(new QPainter());
+        // Nothing is supposed to be drawn on this image, but QPainter only
+        // keeps its state, such as the transformation, if it is active, i.e. if
+        // it has a device to paint on.
+        AttachPainter(new QPainter(&m_image));
+
+        // The size of the image is not useful here, e.g. it would make all text
+        // appear to be clipped, so use the same one as in wxMSW.
+        m_width = 1000;
+        m_height = 1000;
     }
+
+    ~wxQtMeasuringContext()
+    {
+        // Finish painting before the image is destroyed.
+        m_qtPainter->end();
+    }
+
+private:
+    QImage m_image;
+
+    wxDECLARE_NO_COPY_CLASS(wxQtMeasuringContext);
 };
 
 class wxQtImageContext : public wxQtGraphicsContext

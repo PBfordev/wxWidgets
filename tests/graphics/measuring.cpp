@@ -36,6 +36,8 @@
 
 #include "asserthelper.h"
 
+#include <memory>
+
 // ----------------------------------------------------------------------------
 // helper for XXXTextExtent() methods
 // ----------------------------------------------------------------------------
@@ -264,6 +266,75 @@ TEST_CASE("wxGC::GetTextExtent", "[dc][text-extent]")
     CHECK(width > 0.0);
     CHECK(height > 0.0);
 }
+
+// Saving the state needs a real drawing context in wxOSX, which the measuring
+// context doesn't have.
+#ifndef __WXOSX__
+
+TEST_CASE("wxGC::MeasuringContextTransform", "[gc][text-extent]")
+{
+    std::unique_ptr<wxGraphicsContext>
+        gc(wxGraphicsRenderer::GetDefaultRenderer()->CreateMeasuringContext());
+    REQUIRE( gc );
+
+    // Return the given point transformed using the current transformation.
+    const auto transform = [&gc](double x, double y)
+    {
+        gc->GetTransform().TransformPoint(&x, &y);
+        return wxRealPoint(x, y);
+    };
+
+    gc->Translate(10, 20);
+    CHECK( transform(1, 1).x == Approx(11) );
+    CHECK( transform(1, 1).y == Approx(21) );
+
+    gc->PushState();
+    gc->Scale(2, 3);
+    CHECK( transform(1, 1).x == Approx(12) );
+    CHECK( transform(1, 1).y == Approx(23) );
+
+    gc->PopState();
+    CHECK( transform(1, 1).x == Approx(11) );
+    CHECK( transform(1, 1).y == Approx(21) );
+}
+
+#ifdef __WXQT__
+
+// The size of this context used to be uninitialized in wxQt, and isn't useful in
+// all the other ports, so only test it here.
+TEST_CASE("wxGC::MeasuringContextSize", "[gc]")
+{
+    std::unique_ptr<wxGraphicsContext>
+        gc(wxGraphicsRenderer::GetDefaultRenderer()->CreateMeasuringContext());
+    REQUIRE( gc );
+
+    double width = 0.0,
+           height = 0.0;
+    gc->GetSize(&width, &height);
+    CHECK( width == 1000.0 );
+    CHECK( height == 1000.0 );
+
+    // Clipping must work too, including after resetting it.
+    const auto getClipSize = [&gc]()
+    {
+        wxDouble w, h;
+        gc->GetClipBox(nullptr, nullptr, &w, &h);
+        return wxSize(wxRound(w), wxRound(h));
+    };
+
+    gc->Clip(0, 0, 30, 40);
+    CHECK( getClipSize() == wxSize(30, 40) );
+
+    gc->ResetClip();
+    CHECK( getClipSize() == wxSize(1000, 1000) );
+
+    gc->Clip(wxRegion(0, 0, 50, 60));
+    CHECK( getClipSize() == wxSize(50, 60) );
+}
+
+#endif // __WXQT__
+
+#endif // !__WXOSX__
 
 #endif // TEST_GC
 
