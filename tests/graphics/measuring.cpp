@@ -36,6 +36,8 @@
 
 #include "asserthelper.h"
 
+#include <memory>
+
 // ----------------------------------------------------------------------------
 // helper for XXXTextExtent() methods
 // ----------------------------------------------------------------------------
@@ -342,3 +344,89 @@ TEST_CASE("wxDC::DrawTextWithTabs", "[dc][text]")
     REQUIRE( firstInkX < 200 );
     CHECK( firstInkX > 2*charWidth );
 }
+
+// The position of text is only tested in wxQt, where it used to be wrong.
+#ifdef __WXQT__
+
+namespace
+{
+
+// Return the position of the top left corner of the text drawn by the given
+// function, or of the top right one relative to the right side in RTL layout,
+// in pixels.
+template <typename Func>
+wxPoint GetDrawnTextPosition(wxLayoutDirection dir, Func drawText)
+{
+    wxBitmap bitmap(300, 300);
+    {
+        wxMemoryDC dc(bitmap);
+        dc.SetBackground(*wxWHITE_BRUSH);
+        dc.Clear();
+        dc.SetLayoutDirection(dir);
+
+        drawText(dc);
+    }
+
+    wxImage image = bitmap.ConvertToImage();
+    if ( dir == wxLayout_RightToLeft )
+        image = image.Mirror();
+
+    wxPoint pos(image.GetWidth(), image.GetHeight());
+    for ( int y = 0; y < image.GetHeight(); ++y )
+    {
+        for ( int x = 0; x < image.GetWidth(); ++x )
+        {
+            if ( image.GetRed(x, y) < 128 )
+            {
+                pos.x = wxMin(pos.x, x);
+                pos.y = wxMin(pos.y, y);
+            }
+        }
+    }
+
+    // Check that we have found the text.
+    REQUIRE( pos.x < image.GetWidth() );
+
+    return pos;
+}
+
+} // anonymous namespace
+
+#ifdef TEST_GC
+
+TEST_CASE("wxGC::DrawTextFractionalPosition", "[gc][text]")
+{
+    // Use big scale to make fractions of the logical units many pixels big.
+    const int scale = 10;
+
+    const auto getTextPosition = [](double x, double y,
+                                    wxLayoutDirection dir = wxLayout_LeftToRight)
+    {
+        return GetDrawnTextPosition(dir, [x, y](wxMemoryDC& dc)
+        {
+            std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+            REQUIRE( gc );
+
+            gc->Scale(scale, scale);
+            gc->SetFont(wxFont(wxFontInfo(12)), *wxBLACK);
+            gc->DrawText("H", x, y);
+        });
+    };
+
+    const wxPoint pos = getTextPosition(3, 3);
+
+    // Allow for the difference of 1 pixel due to rounding.
+    const wxPoint posFraction = getTextPosition(3.5, 3.5);
+    CHECK( abs(posFraction.x - pos.x - scale/2) <= 1 );
+    CHECK( abs(posFraction.y - pos.y - scale/2) <= 1 );
+
+    // In RTL layout the text must be at the same distance from the right side.
+    // This letter is symmetric, but allow for small differences.
+    const wxPoint posRTL = getTextPosition(3, 3, wxLayout_RightToLeft);
+    CHECK( abs(posRTL.x - pos.x) <= 2 );
+    CHECK( posRTL.y == pos.y );
+}
+
+#endif // TEST_GC
+
+#endif // __WXQT__

@@ -1208,7 +1208,10 @@ protected:
         while ( tokenizer.HasMoreTokens() )
         {
             const wxString line = tokenizer.GetNextToken();
-            m_qtPainter->drawText(x, y, 1, 1, Qt::TextDontClip, wxQtConvertString(line));
+            // The rectangle only specifies the position. It must be empty for
+            // RTL text, which is aligned to its right side.
+            m_qtPainter->drawText(QRectF(x, y, 0, 0), Qt::TextDontClip,
+                                  wxQtConvertString(line));
             y += metrics.lineSpacing();
         }
 
