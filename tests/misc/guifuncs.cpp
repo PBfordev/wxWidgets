@@ -24,6 +24,7 @@
 #include "wx/button.h"
 #include "wx/clipbrd.h"
 #include "wx/dataobj.h"
+#include "wx/filedlg.h"
 #include "wx/panel.h"
 
 #if defined(__WXMSW__) && wxUSE_PRINTING_ARCHITECTURE
@@ -468,6 +469,45 @@ TEST_CASE("GUI::DataFormatCompare", "[guifuncs][dataformat]")
     CHECK( df != wxDF_INVALID );
 }
 #endif // wxUSE_DATAOBJ
+
+#if wxUSE_FILEDLG
+TEST_CASE("GUI::FileDialogFilterIndex", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "", "", "",
+                     "Text files (*.txt)|*.txt|"
+                     "Images (*.png;*.jpg)|*.png;*.jpg|"
+                     "All files|*");
+
+    // Selecting a filter must not remove the other ones, so check that it's
+    // possible to select another one later.
+    for ( int index : { 1, 2, 0 } )
+    {
+        INFO("Filter index: " << index);
+
+        dlg.SetFilterIndex(index);
+        CHECK( dlg.GetFilterIndex() == index );
+    }
+}
+
+TEST_CASE("GUI::FileDialogKeepFilename", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "", "", "data.csv",
+                     "Text files (*.txt)|*.txt|All files|*",
+                     wxFD_SAVE);
+
+    // This can be empty if the dialog doesn't know it before it is shown.
+    const wxString filename = dlg.GetFilename();
+
+    // Selecting a filter must not change the extension.
+    for ( int index : { 1, 0 } )
+    {
+        INFO("Filter index: " << index);
+
+        dlg.SetFilterIndex(index);
+        CHECK( dlg.GetFilename() == filename );
+    }
+}
+#endif // wxUSE_FILEDLG
 
 TEST_CASE("GUI::ParseFileDialogFilter", "[guifuncs]")
 {

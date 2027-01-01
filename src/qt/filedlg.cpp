@@ -19,6 +19,7 @@
 #include "wx/dirdlg.h"
 
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QLineEdit>
 
 class wxQtFileDialog : public wxQtEventSignalHandler< QFileDialog, wxDialog >
 {
@@ -66,10 +67,46 @@ public:
         setNameFilters(filters);
     }
 
+    void SelectFilter(const QString& filter)
+    {
+        ChangeFilters([&]() { selectNameFilter(filter); });
+    }
+
+    // Return true if the filters were changed since showing the dialog.
+    bool IsFilterPending() const { return m_filterPending; }
+
+    virtual void setVisible(bool visible) override
+    {
+        wxQtEventSignalHandler<QFileDialog, wxDialog>::setVisible(visible);
+
+        if (visible)
+            m_filterPending = false;
+    }
+
     void changeDirectory()
     {
         wxSetWorkingDirectory(wxQtConvertString(directory().absolutePath()));
     }
+
+private:
+    template <typename Func>
+    void ChangeFilters(Func func)
+    {
+        // Selecting a filter replaces the extension of the file name in Qt's
+        // own save dialog, but this should be only done when the user does it,
+        // so restore the name. There is no such control in the native dialogs.
+        QLineEdit* const edit = findChild<QLineEdit*>("fileNameEdit");
+        const QString name = edit ? edit->text() : QString();
+
+        func();
+
+        if (edit && edit->text() != name)
+            edit->setText(name);
+
+        m_filterPending = !isVisible();
+    }
+
+    bool m_filterPending = true;
 };
 
 wxIMPLEMENT_DYNAMIC_CLASS(wxFileDialog, wxDialog);
@@ -147,15 +184,20 @@ void wxFileDialog::GetFilenames(wxArrayString& files) const
 
 int wxFileDialog::GetFilterIndex() const
 {
-    int index = 0;
-    foreach (QString filter, GetQFileDialog()->nameFilters())
-    {
-        if (filter == GetQFileDialog()->selectedNameFilter())
-            return index;
-        index++;
-    }
+    const wxQtFileDialog* const
+        dialog = static_cast<const wxQtFileDialog*>(GetQFileDialog());
 
-    return -1;
+    // Until they are shown, native dialogs may not know the selected filter or
+    // still return the one selected when they were shown the last time.
+    if (dialog->IsFilterPending())
+        return m_filterIndex;
+
+    const int index = static_cast<int>(
+        dialog->nameFilters().indexOf(dialog->selectedNameFilter())
+    );
+
+    // There may be no filters at all.
+    return index == -1 ? m_filterIndex : index;
 }
 
 void wxFileDialog::SetMessage(const wxString& message)
@@ -189,7 +231,8 @@ void wxFileDialog::SetFilterIndex(int filterIndex)
     if (filterIndex < 0 || filterIndex >= filters.size())
         return;
 
-    GetQFileDialog()->setNameFilter(filters.at(filterIndex));
+    m_filterIndex = filterIndex;
+    static_cast<wxQtFileDialog*>(GetQFileDialog())->SelectFilter(filters.at(filterIndex));
 }
 
 QFileDialog *wxFileDialog::GetQFileDialog() const
