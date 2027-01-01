@@ -295,6 +295,9 @@ public:
     virtual void MSWSetDataSource(IDataObject* source,
                                   const wxDataFormat& format) override;
     virtual void MSWReleaseDataSource() override;
+#elif defined(__WXQT__)
+    virtual void QtAddDataTo(QMimeData &mimeData) const override;
+    virtual bool QtSetDataFrom(const QMimeData &mimeData) override;
 #endif
 
 private:

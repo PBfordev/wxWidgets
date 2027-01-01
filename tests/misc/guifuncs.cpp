@@ -18,6 +18,7 @@
 #ifndef WX_PRECOMP
     #include "wx/gdicmn.h"
     #include "wx/filefn.h"
+    #include "wx/image.h"
 #endif // !PCH
 
 #include "wx/app.h"
@@ -49,6 +50,8 @@
 #include "waitfor.h"
 
 #include <memory>
+#include <string>
+#include <vector>
 
 // gcc 16.x gives many bogus warnings about array subscripts being out of
 // bounds in basic_string.h, so disable them for this particular version as it
@@ -262,6 +265,144 @@ TEST_CASE("GUI::HTMLDataObject", "[guifuncs][clipboard]")
     REQUIRE( wxTheClipboard->GetData(dobj2) );
     CHECK( dobj2.GetHTML() == text );
 }
+
+TEST_CASE("GUI::CompositeDataObject::Bitmap", "[guifuncs][clipboard]")
+{
+    // This handler is needed for transferring bitmaps in wxGTK.
+    if ( !wxImage::FindHandler(wxBITMAP_TYPE_PNG) )
+        wxImage::AddHandler(new wxPNGHandler);
+
+    const wxString text("Hello clipboard!");
+    const wxSize size(12, 34);
+
+    wxDataObjectComposite* const dobj = new wxDataObjectComposite;
+    dobj->Add(new wxTextDataObject(text));
+    dobj->Add(new wxBitmapDataObject(wxBitmap(size)));
+
+    wxClipboardLocker lockClip;
+    REQUIRE( wxTheClipboard->SetData(dobj) );
+    wxTheClipboard->Flush();
+
+    // Both objects must be available separately...
+    CHECK( wxTheClipboard->IsSupported(wxDF_UNICODETEXT) );
+    CHECK( wxTheClipboard->IsSupported(wxDF_BITMAP) );
+
+    wxTextDataObject textObj;
+    CHECK( wxTheClipboard->GetData(textObj) );
+    CHECK( textObj.GetText() == text );
+
+    wxBitmapDataObject bitmapObj;
+    CHECK( wxTheClipboard->GetData(bitmapObj) );
+    REQUIRE( bitmapObj.GetBitmap().IsOk() );
+    CHECK( bitmapObj.GetBitmap().GetSize() == size );
+
+    // ... and it must be possible to get the bitmap using a composite object.
+    wxHTMLDataObject* const htmlPart = new wxHTMLDataObject;
+    wxBitmapDataObject* const bitmapPart = new wxBitmapDataObject;
+    wxDataObjectComposite dobj2;
+    dobj2.Add(htmlPart);
+    dobj2.Add(bitmapPart);
+    REQUIRE( wxTheClipboard->GetData(dobj2) );
+    CHECK( dobj2.GetReceivedFormat() == bitmapPart->GetFormat() );
+    REQUIRE( bitmapPart->GetBitmap().IsOk() );
+    CHECK( bitmapPart->GetBitmap().GetSize() == size );
+}
+
+#ifdef __WXQT__
+
+// This is only tested in wxQt, as e.g. wxGTK still says that there is a bitmap
+// on the clipboard in this case.
+TEST_CASE("GUI::BitmapDataObject::Invalid", "[guifuncs][clipboard]")
+{
+    wxClipboardLocker lockClip;
+
+    // This used to crash.
+    CHECK( wxTheClipboard->SetData(new wxBitmapDataObject) );
+    CHECK( !wxTheClipboard->IsSupported(wxDF_BITMAP) );
+
+    // And it must not prevent using the other objects.
+    const wxString text("Hello clipboard!");
+
+    wxDataObjectComposite* const dobj = new wxDataObjectComposite;
+    dobj->Add(new wxBitmapDataObject);
+    dobj->Add(new wxTextDataObject(text));
+
+    REQUIRE( wxTheClipboard->SetData(dobj) );
+
+    CHECK( !wxTheClipboard->IsSupported(wxDF_BITMAP) );
+
+    wxTextDataObject textObj;
+    CHECK( wxTheClipboard->GetData(textObj) );
+    CHECK( textObj.GetText() == text );
+}
+
+// Check using objects supporting several formats in a composite one.
+TEST_CASE("GUI::CompositeDataObject::SeveralFormats", "[guifuncs][clipboard]")
+{
+    // Simple object using the same data for all the given formats.
+    class TestDataObject : public wxCustomDataObject
+    {
+    public:
+        explicit TestDataObject(const std::vector<wxString>& formats,
+                                const std::string& data = std::string())
+            : m_formats(formats)
+        {
+            if ( !data.empty() )
+                wxCustomDataObject::SetData(data.length(), data.data());
+        }
+
+        size_t GetFormatCount(Direction) const override
+        {
+            return m_formats.size();
+        }
+
+        void GetAllFormats(wxDataFormat* formats, Direction) const override
+        {
+            for ( const wxString& format : m_formats )
+                *formats++ = wxDataFormat(format);
+        }
+
+        std::string GetString() const
+        {
+            return std::string(static_cast<const char*>(GetData()), GetSize());
+        }
+
+    private:
+        const std::vector<wxString> m_formats;
+    };
+
+    const wxString formatA("application/x-wxtest-a"),
+                   formatB("application/x-wxtest-b"),
+                   formatC("application/x-wxtest-c");
+
+    wxDataObjectComposite* const dobj = new wxDataObjectComposite;
+    dobj->Add(new TestDataObject({formatA, formatB}, "first"));
+    dobj->Add(new TestDataObject({formatB, formatC}, "second"));
+
+    wxClipboardLocker lockClip;
+    REQUIRE( wxTheClipboard->SetData(dobj) );
+
+    // All the formats must be available, using the first object for the one
+    // supported by both of them.
+    const auto getData = [](const wxString& format)
+    {
+        TestDataObject received({format});
+        return wxTheClipboard->GetData(received) ? received.GetString()
+                                                 : std::string("none");
+    };
+
+    CHECK( getData(formatA) == "first" );
+    CHECK( getData(formatB) == "first" );
+    CHECK( getData(formatC) == "second" );
+
+    // Check that the format really used is returned.
+    wxDataObjectComposite dobj2;
+    dobj2.Add(new TestDataObject({"application/x-wxtest-other", formatC}));
+    REQUIRE( wxTheClipboard->GetData(dobj2) );
+    CHECK( dobj2.GetReceivedFormat() == wxDataFormat(formatC) );
+}
+
+#endif // __WXQT__
 
 #ifdef wxHAS_VIRTUAL_FILE_DATA_OBJECT
 
