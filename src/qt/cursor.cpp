@@ -115,11 +115,7 @@ void wxCursor::InitFromStock( wxStockCursor cursorId )
     Qt::CursorShape qt_cur;
     switch (cursorId)
     {
-    case wxCURSOR_BLANK:
-    {
-        GetHandle() = QCursor();
-        return;
-    }
+    case wxCURSOR_BLANK:       qt_cur = Qt::BlankCursor;    break;
 //    case wxCURSOR_ARROW:
     case wxCURSOR_DEFAULT:     qt_cur = Qt::ArrowCursor;    break;
 //    case wxCURSOR_RIGHT_ARROW:
