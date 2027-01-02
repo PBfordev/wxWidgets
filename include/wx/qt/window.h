@@ -91,7 +91,7 @@ public:
                           const wxRect *rect = nullptr ) override;
     virtual void ClearBackground() override;
 
-    virtual bool SetCursor( const wxCursor &cursor ) override;
+    virtual void WXUpdateCursor() override;
     virtual bool SetFont(const wxFont& font) override;
 
     // get the (average) character size for the current font

@@ -488,6 +488,10 @@ void wxWindowQt::PostCreation(bool generic)
 
     QtApplyFrameBorder();
 
+    // Use the cursor set before creating the window, if any.
+    if ( GetCursor().IsOk() )
+        WXUpdateCursor();
+
 //    // Use custom Qt window flags (allow to turn on or off
 //    // the minimize/maximize/close buttons and title bar)
 //    Qt::WindowFlags qtFlags = GetHandle()->windowFlags();
@@ -690,17 +694,19 @@ void wxWindowQt::ClearBackground()
     //       of the widget before invoking the paint event anyhow.
 }
 
-bool wxWindowQt::SetCursor( const wxCursor &cursor )
+void wxWindowQt::WXUpdateCursor()
 {
-    if (!wxWindowBase::SetCursor(cursor))
-        return false;
+    wxWindowBase::WXUpdateCursor();
 
+    // The cursor can be set before Create(), PostCreation() will use it then.
+    if ( !GetHandle() )
+        return;
+
+    const wxCursor cursor = GetCursor();
     if ( cursor.IsOk() )
         GetHandle()->setCursor(cursor.GetHandle());
     else
         GetHandle()->unsetCursor();
-
-    return true;
 }
 
 bool wxWindowQt::SetFont( const wxFont &font )

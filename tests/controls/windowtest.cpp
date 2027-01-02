@@ -328,6 +328,21 @@ TEST_CASE_METHOD(WindowTestCase, "Window::KeyEvent", "[window]")
 #endif
 }
 
+#ifdef __WXQT__
+
+// Setting the cursor of a window not created yet used to crash in wxQt.
+TEST_CASE("Window::SetCursorBeforeCreate", "[window][cursor]")
+{
+    const wxCursor cursor(wxCURSOR_CROSS);
+
+    const std::unique_ptr<wxWindow> window(new wxWindow);
+    window->SetCursor(cursor);
+    REQUIRE( window->Create(wxTheApp->GetTopWindow(), wxID_ANY) );
+    CHECK( window->GetCursor().IsSameAs(cursor) );
+}
+
+#endif // __WXQT__
+
 TEST_CASE_METHOD(WindowTestCase, "Window::MouseWheel", "[window]")
 {
 #if wxUSE_UIACTIONSIMULATOR
