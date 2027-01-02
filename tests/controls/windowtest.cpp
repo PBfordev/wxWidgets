@@ -343,6 +343,34 @@ TEST_CASE("Window::SetCursorBeforeCreate", "[window][cursor]")
 
 #endif // __WXQT__
 
+// Check that moving the mouse doesn't set any cursor for the window without
+// one, as it must use the cursor of its parent.
+TEST_CASE_METHOD(WindowTestCase, "Window::NoCursor", "[window][cursor]")
+{
+    // All child windows have the standard cursor by default in wxOSX.
+#if wxUSE_UIACTIONSIMULATOR && !defined(__WXOSX__)
+    if ( !EnableUITests() )
+        return;
+
+    REQUIRE( !m_window->GetCursor().IsOk() );
+
+    EventCounter motion(m_window, wxEVT_MOTION);
+
+    wxUIActionSimulator sim;
+
+    const wxPoint pos = m_window->GetScreenPosition();
+    sim.MouseMove(pos + wxPoint(5, 5));
+    wxYield();
+    sim.MouseMove(pos + wxPoint(10, 10));
+
+    // There can be more than one event, so don't use WaitEvent() here.
+    REQUIRE( WaitFor("mouse motion",
+                     [&]() { return motion.GetCount() > 0; }) );
+
+    CHECK( !m_window->GetCursor().IsOk() );
+#endif // wxUSE_UIACTIONSIMULATOR && !__WXOSX__
+}
+
 TEST_CASE_METHOD(WindowTestCase, "Window::MouseWheel", "[window]")
 {
 #if wxUSE_UIACTIONSIMULATOR

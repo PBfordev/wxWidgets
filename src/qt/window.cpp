@@ -289,6 +289,15 @@ static const char WINDOW_POINTER_PROPERTY_NAME[] = "wxWindowPointer";
 /* static */
 void wxWindowQt::QtSendSetCursorEvent(wxWindowQt* win, const wxPoint& posClient)
 {
+    // The cursors returned by the handlers of the parents must not be used for
+    // this window. They could still be set, as we don't get any event when the
+    // mouse enters a child of a scrolled window.
+    for ( wxWindowQt* w = win; !w->IsTopLevel() && w->GetParent(); )
+    {
+        w = w->GetParent();
+        w->QtResetEventCursor();
+    }
+
     const wxRect rect(win->GetClientAreaOrigin(), win->GetClientSize());
 
     if ( rect.Contains(posClient) )
@@ -306,16 +315,9 @@ void wxWindowQt::QtSendSetCursorEvent(wxWindowQt* win, const wxPoint& posClient)
         }
         else
         {
+            // Nothing else to do if the window doesn't have any cursor, Qt uses
+            // the cursor of its parent in this case.
             win->QtResetEventCursor();
-
-            // Notice that GetCursor() can return an invalid cursor even if the window already
-            // has a valid cursor set at the Qt level. Don't override it if this is the case.
-            const bool hasCursor = win->GetHandle()->testAttribute(Qt::WA_SetCursor);
-
-            if ( !hasCursor )
-            {
-                win->SetCursor( *wxSTANDARD_CURSOR );
-            }
         }
     }
 }
@@ -1998,6 +2000,11 @@ bool wxWindowQt::QtHandleEnterEvent ( QWidget *handler, QEvent *event )
     }
 
     s_handlerParent = nullptr;
+
+    // The cursor returned by wxEVT_SET_CURSOR handler must not be used for the
+    // child window the mouse could have entered, unless the mouse is captured.
+    if ( !isEnterEvent && !GetCapture() )
+        QtResetEventCursor();
 
     wxMouseEvent e( isEnterEvent ? wxEVT_ENTER_WINDOW : wxEVT_LEAVE_WINDOW );
     e.m_clickCount = 0;
