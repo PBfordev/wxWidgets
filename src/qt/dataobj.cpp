@@ -155,6 +155,16 @@ bool wxDataObject::IsSupportedFormat(const wxDataFormat& format,
     return false;
 }
 
+// Check if the data are available in the given format.
+static bool HasFormat(const QMimeData &mimeData, const wxDataFormat &format)
+{
+    // Bitmaps are stored as images and not using the MIME type of this format.
+    if ( format == wxDataFormat(wxDF_BITMAP) && mimeData.hasImage() )
+        return true;
+
+    return mimeData.hasFormat(wxQtConvertString(format.GetMimeType()));
+}
+
 void wxDataObject::QtAddDataTo(QMimeData &mimeData) const
 {
     const size_t count = GetFormatCount();
@@ -169,6 +179,11 @@ void wxDataObject::QtAddDataTo(QMimeData &mimeData) const
     for (size_t i = 0; i < count; i++)
     {
         const wxDataFormat format(formats[i]);
+
+        // If several objects in a composite one support the same format, use
+        // the first of them, as wxDataObjectComposite::GetObject() does.
+        if ( HasFormat(mimeData, format) )
+            continue;
 
         int size = GetDataSize(format);
         if (!size)
@@ -209,6 +224,47 @@ void wxDataObject::QtSetDataSingleFormat(const QMimeData &mimeData, const wxData
 
 //############################################################################
 
+// Let the objects transfer their data themselves, as not all of them do it
+// using GetDataHere() and SetData(), e.g. wxBitmapDataObject does not.
+
+void wxDataObjectComposite::QtAddDataTo(QMimeData &mimeData) const
+{
+    for ( const auto& dataObj : m_dataObjects )
+        dataObj->QtAddDataTo(mimeData);
+}
+
+bool wxDataObjectComposite::QtSetDataFrom(const QMimeData &mimeData)
+{
+    for ( const auto& dataObj : m_dataObjects )
+    {
+        if ( !dataObj->QtSetDataFrom(mimeData) )
+            continue;
+
+        m_receivedFormat = dataObj->GetPreferredFormat(Set);
+
+        // If the object supports several formats, it uses the first available
+        // one, which could be different from the preferred format.
+        const size_t count = dataObj->GetFormatCount(Set);
+        wxDataFormatArray formats(count);
+        dataObj->GetAllFormats(formats.get(), Set);
+
+        for ( size_t i = 0; i < count; i++ )
+        {
+            if ( HasFormat(mimeData, formats[i]) )
+            {
+                m_receivedFormat = formats[i];
+                break;
+            }
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
+//############################################################################
+
 wxIMPLEMENT_CLASS(wxBitmapDataObject, wxDataObjectSimple);
 
 wxBitmapDataObject::wxBitmapDataObject()
@@ -222,7 +278,9 @@ wxBitmapDataObject::wxBitmapDataObject( const wxBitmap &bitmap )
 
 void wxBitmapDataObject::QtAddDataTo(QMimeData &mimeData) const
 {
-    mimeData.setImageData(GetBitmap().GetHandle()->toImage());
+    const wxBitmap bitmap = GetBitmap();
+    if ( bitmap.IsOk() && !HasFormat(mimeData, wxDF_BITMAP) )
+        mimeData.setImageData(bitmap.GetHandle()->toImage());
 }
 
 bool wxBitmapDataObject::QtSetDataFrom(const QMimeData &mimeData)
@@ -230,7 +288,12 @@ bool wxBitmapDataObject::QtSetDataFrom(const QMimeData &mimeData)
     if (!mimeData.hasImage())
         return false;
 
-    SetBitmap(wxBitmap(QPixmap::fromImage(qvariant_cast<QImage>(mimeData.imageData()))));
+    // The image may be available in some format, but still be invalid.
+    const QImage image = qvariant_cast<QImage>(mimeData.imageData());
+    if ( image.isNull() )
+        return false;
+
+    SetBitmap(wxBitmap(QPixmap::fromImage(image)));
     return true;
 }
 
