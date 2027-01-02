@@ -841,7 +841,9 @@ void wxQtDCImpl::DoDrawRotatedText(const wxString& text,
     while ( tokenizer.HasMoreTokens() )
     {
         const wxString line = tokenizer.GetNextToken();
-        m_qtPainter->drawText(0, lineSpacing, 1, 1, Qt::TextDontClip|Qt::TextExpandTabs,
+        // The rectangle only specifies the position. It must be empty for RTL
+        // text, which is aligned to its right side.
+        m_qtPainter->drawText(0, lineSpacing, 0, 0, Qt::TextDontClip|Qt::TextExpandTabs,
                               wxQtConvertString(line), boundingRectPtr);
         lineSpacing += metrics.lineSpacing();
 
