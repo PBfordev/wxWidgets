@@ -267,6 +267,19 @@ TEST_CASE("wxGC::GetTextExtent", "[dc][text-extent]")
     CHECK(height > 0.0);
 }
 
+TEST_CASE("wxGC::ImageContextSize", "[gc]")
+{
+    wxImage image(20, 10);
+    std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(image));
+    REQUIRE( gc );
+
+    double width = 0.0,
+           height = 0.0;
+    gc->GetSize(&width, &height);
+    CHECK( width == 20.0 );
+    CHECK( height == 10.0 );
+}
+
 // Saving the state needs a real drawing context in wxOSX, which the measuring
 // context doesn't have.
 #ifndef __WXOSX__

@@ -1280,6 +1280,9 @@ public:
     {
         auto pixmap = static_cast<QPixmap*>(m_bitmap.GetNativeBitmap());
         AttachPainter(new QPainter(pixmap));
+
+        m_width = image.GetWidth();
+        m_height = image.GetHeight();
     }
 
     ~wxQtImageContext()
