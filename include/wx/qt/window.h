@@ -14,6 +14,7 @@
 class QShortcut;
 
 class QAbstractScrollArea;
+class QCursor;
 class QPainter;
 class QPicture;
 class QScrollBar;
@@ -91,7 +92,7 @@ public:
                           const wxRect *rect = nullptr ) override;
     virtual void ClearBackground() override;
 
-    virtual bool SetCursor( const wxCursor &cursor ) override;
+    virtual void WXUpdateCursor() override;
     virtual bool SetFont(const wxFont& font) override;
 
     // get the (average) character size for the current font
@@ -266,6 +267,15 @@ private:
 
     QScrollBar *QtGetScrollBar( int orientation ) const;
 
+    // Show the given cursor or the default one of the widget if it's invalid.
+    //
+    // Unlike SetCursor(), this doesn't change the cursor of the window itself.
+    void QtSetWidgetCursor(const wxCursor& cursor);
+
+    // Show the cursor returned by wxEVT_SET_CURSOR handler and stop doing it.
+    void QtSetEventCursor(const wxCursor& cursor);
+    void QtResetEventCursor();
+
     void QtApplyFrameBorder(); // Apply border style like wxBORDER_SIMPLE to this window
     bool QtSetBackgroundStyle();
 
@@ -273,6 +283,16 @@ private:
     std::unique_ptr<QPainter> m_qtPainter;                   // always allocated
 
     bool m_mouseInside;
+
+    // True if the cursor returned by wxEVT_SET_CURSOR handler is shown.
+    bool m_qtUsesEventCursor;
+
+    // True if we have already changed the cursor of the widget.
+    bool m_qtCursorChanged;
+
+    // The cursor set by the widget itself, e.g. by QLineEdit, before we changed
+    // it. This is null if there was none.
+    std::unique_ptr<QCursor> m_qtDefaultCursor;
 
     wxSize  m_pendingClientSize;
 

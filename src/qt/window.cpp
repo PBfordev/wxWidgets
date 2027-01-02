@@ -289,31 +289,90 @@ static const char WINDOW_POINTER_PROPERTY_NAME[] = "wxWindowPointer";
 /* static */
 void wxWindowQt::QtSendSetCursorEvent(wxWindowQt* win, const wxPoint& posClient)
 {
+    // As in wxMSW and wxGTK, don't change the cursor while the mouse is captured.
+    if ( GetCapture() )
+        return;
+
+    // The cursors returned by the handlers of the parents must not be used for
+    // this window. They could still be set, as we don't get any event when the
+    // mouse enters a child of a scrolled window.
+    for ( wxWindowQt* w = win; !w->IsTopLevel() && w->GetParent(); )
+    {
+        w = w->GetParent();
+        w->QtResetEventCursor();
+    }
+
     const wxRect rect(win->GetClientAreaOrigin(), win->GetClientSize());
 
-    if ( rect.Contains(posClient) )
+    if ( !rect.Contains(posClient) )
+        return;
+
+    const wxPoint posScreen = win->ClientToScreen(posClient);
+
+    // As in wxMSW and wxGTK, also ask the parents if the window itself doesn't
+    // have any cursor.
+    for ( wxWindowQt* w = win; w; w = w->GetParent() )
     {
-        wxSetCursorEvent event( posClient.x , posClient.y );
-        event.SetId(win->GetId());
-        event.SetEventObject(win);
+        const wxPoint pos = w->ScreenToClient(posScreen);
+        wxSetCursorEvent event( pos.x , pos.y );
+        event.SetId(w->GetId());
+        event.SetEventObject(w);
 
-        const bool processedEvtSetCursor = win->HandleWindowEvent(event);
-        if ( processedEvtSetCursor && event.HasCursor() )
+        if ( w->HandleWindowEvent(event) && event.HasCursor() )
         {
-            win->SetCursor(event.GetCursor());
+            // Don't call SetCursor() here, as this would replace the cursor of
+            // the window itself, which has to be restored later.
+            win->QtSetEventCursor(event.GetCursor());
+            return;
         }
-        else
-        {
-            // Notice that GetCursor() can return an invalid cursor even if the window already
-            // has a valid cursor set at the Qt level. Don't override it if this is the case.
-            const bool hasCursor = win->GetHandle()->testAttribute(Qt::WA_SetCursor);
 
-            if ( !hasCursor || (!wxIsBusy() && !win->GetParent()) )
-            {
-                win->SetCursor( *wxSTANDARD_CURSOR );
-            }
-        }
+        if ( w->GetCursor().IsOk() || w->IsTopLevel() )
+            break;
     }
+
+    // Nothing else to do if the window doesn't have any cursor, Qt uses the
+    // cursor of its parent in this case.
+    win->QtResetEventCursor();
+}
+
+void wxWindowQt::QtSetWidgetCursor(const wxCursor& cursor)
+{
+    // As in wxMSW and wxGTK, only use the cursor for the client area. This also
+    // is the only way to change it for QTextEdit, which sets its own cursor for
+    // its viewport.
+    QWidget* const widget = QtGetClientWidget();
+
+    if ( !m_qtCursorChanged )
+    {
+        m_qtCursorChanged = true;
+
+        if ( widget->testAttribute(Qt::WA_SetCursor) )
+            m_qtDefaultCursor.reset(new QCursor(widget->cursor()));
+    }
+
+    if ( cursor.IsOk() )
+        widget->setCursor(cursor.GetHandle());
+    else if ( m_qtDefaultCursor )
+        widget->setCursor(*m_qtDefaultCursor);
+    else
+        widget->unsetCursor();
+}
+
+void wxWindowQt::QtSetEventCursor(const wxCursor& cursor)
+{
+    m_qtUsesEventCursor = true;
+
+    QtSetWidgetCursor(cursor);
+}
+
+void wxWindowQt::QtResetEventCursor()
+{
+    if ( !m_qtUsesEventCursor )
+        return;
+
+    m_qtUsesEventCursor = false;
+
+    QtSetWidgetCursor(GetCursor());
 }
 
 static wxWindowQt *s_capturedWindow = nullptr;
@@ -333,6 +392,8 @@ void wxWindowQt::Init()
     m_qtPainter.reset(new QPainter());
 
     m_mouseInside = false;
+    m_qtUsesEventCursor = false;
+    m_qtCursorChanged = false;
 
 #if wxUSE_ACCEL
     m_qtShortcutHandler.reset(new wxQtShortcutHandler(this));
@@ -487,6 +548,10 @@ void wxWindowQt::PostCreation(bool generic)
         SetBackgroundStyle(wxBG_STYLE_SYSTEM);
 
     QtApplyFrameBorder();
+
+    // Use the cursor set before creating the window, if any.
+    if ( GetCursor().IsOk() )
+        WXUpdateCursor();
 
 //    // Use custom Qt window flags (allow to turn on or off
 //    // the minimize/maximize/close buttons and title bar)
@@ -690,17 +755,13 @@ void wxWindowQt::ClearBackground()
     //       of the widget before invoking the paint event anyhow.
 }
 
-bool wxWindowQt::SetCursor( const wxCursor &cursor )
+void wxWindowQt::WXUpdateCursor()
 {
-    if (!wxWindowBase::SetCursor(cursor))
-        return false;
+    wxWindowBase::WXUpdateCursor();
 
-    if ( cursor.IsOk() )
-        GetHandle()->setCursor(cursor.GetHandle());
-    else
-        GetHandle()->unsetCursor();
-
-    return true;
+    // The cursor can be set before Create(), PostCreation() will use it then.
+    if ( GetHandle() )
+        QtSetWidgetCursor(GetCursor());
 }
 
 bool wxWindowQt::SetFont( const wxFont &font )
@@ -1854,10 +1915,11 @@ bool wxWindowQt::QtHandleMouseEvent ( QWidget *handler, QMouseEvent *event )
     // Use screen position as the event might originate from a different
     // Qt window than this one.
 #if QT_VERSION_MAJOR >= 6
-    const wxPoint mousePos = ScreenToClient(wxQtConvertPoint(event->globalPosition().toPoint()));
+    const QPoint globalPos = event->globalPosition().toPoint();
 #else
-    const wxPoint mousePos = ScreenToClient(wxQtConvertPoint(event->globalPos()));
+    const QPoint globalPos = event->globalPos();
 #endif
+    const wxPoint mousePos = ScreenToClient(wxQtConvertPoint(globalPos));
 
     wxMouseEvent e( wxType );
     e.SetEventObject(this);
@@ -1881,7 +1943,24 @@ bool wxWindowQt::QtHandleMouseEvent ( QWidget *handler, QMouseEvent *event )
 
         static QWidget* s_targetHandler = nullptr;
 
-        QtSendSetCursorEvent(this, mousePos);
+        // Qt also sends us the events not processed by our children, but they
+        // have already dealt with the cursor in this case. Note that we can't
+        // use mousePos here, as it is mirrored in RTL layout.
+        bool isOverChild = false;
+        for ( QWidget* child = handler->childAt(handler->mapFromGlobal(globalPos));
+              child && child != handler;
+              child = child->parentWidget() )
+        {
+            const wxWindowQt* const win = QtRetrieveWindowPointer(child);
+            if ( win && win != this && child->isEnabled() )
+            {
+                isOverChild = true;
+                break;
+            }
+        }
+
+        if ( !isOverChild )
+            QtSendSetCursorEvent(this, mousePos);
 
         const auto qtMousePos = wxQtConvertPoint(mousePos);
 
@@ -1955,6 +2034,11 @@ bool wxWindowQt::QtHandleEnterEvent ( QWidget *handler, QEvent *event )
     }
 
     s_handlerParent = nullptr;
+
+    // The cursor returned by wxEVT_SET_CURSOR handler must not be used for the
+    // child window the mouse could have entered, unless the mouse is captured.
+    if ( !isEnterEvent && !GetCapture() )
+        QtResetEventCursor();
 
     wxMouseEvent e( isEnterEvent ? wxEVT_ENTER_WINDOW : wxEVT_LEAVE_WINDOW );
     e.m_clickCount = 0;

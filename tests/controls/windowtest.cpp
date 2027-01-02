@@ -328,6 +328,129 @@ TEST_CASE_METHOD(WindowTestCase, "Window::KeyEvent", "[window]")
 #endif
 }
 
+#ifdef __WXQT__
+
+// Setting the cursor of a window not created yet used to crash in wxQt.
+TEST_CASE("Window::SetCursorBeforeCreate", "[window][cursor]")
+{
+    const wxCursor cursor(wxCURSOR_CROSS);
+
+    const std::unique_ptr<wxWindow> window(new wxWindow);
+    window->SetCursor(cursor);
+    REQUIRE( window->Create(wxTheApp->GetTopWindow(), wxID_ANY) );
+    CHECK( window->GetCursor().IsSameAs(cursor) );
+}
+
+#endif // __WXQT__
+
+// Check that moving the mouse doesn't set any cursor for the window without
+// one, as it must use the cursor of its parent.
+TEST_CASE_METHOD(WindowTestCase, "Window::NoCursor", "[window][cursor]")
+{
+    // All child windows have the standard cursor by default in wxOSX.
+#if wxUSE_UIACTIONSIMULATOR && !defined(__WXOSX__)
+    if ( !EnableUITests() )
+        return;
+
+    REQUIRE( !m_window->GetCursor().IsOk() );
+
+    EventCounter motion(m_window, wxEVT_MOTION);
+
+    wxUIActionSimulator sim;
+
+    const wxPoint pos = m_window->GetScreenPosition();
+    sim.MouseMove(pos + wxPoint(5, 5));
+    wxYield();
+    sim.MouseMove(pos + wxPoint(10, 10));
+
+    // There can be more than one event, so don't use WaitEvent() here.
+    REQUIRE( WaitFor("mouse motion",
+                     [&]() { return motion.GetCount() > 0; }) );
+
+    CHECK( !m_window->GetCursor().IsOk() );
+#endif // wxUSE_UIACTIONSIMULATOR && !__WXOSX__
+}
+
+// Check that wxEVT_SET_CURSOR is sent to the parent of the window under mouse,
+// but only if this window doesn't have its own cursor.
+TEST_CASE_METHOD(WindowTestCase, "Window::SetCursorEventParent", "[window][cursor]")
+{
+    // This event is only sent to the window under mouse itself in wxOSX.
+#if wxUSE_UIACTIONSIMULATOR && !defined(__WXOSX__)
+    if ( !EnableUITests() )
+        return;
+
+    m_window->SetSize(0, 0, 200, 100);
+
+    const wxPoint childPos(50, 20);
+    wxWindow* const child = new wxWindow(m_window, wxID_ANY, childPos, wxSize(50, 50));
+
+    bool childHasCursor = false;
+    SECTION("Without cursor")
+    {
+    }
+
+    SECTION("With cursor")
+    {
+        childHasCursor = true;
+        child->SetCursor(wxCursor(wxCURSOR_CROSS));
+    }
+
+#ifdef __WXQT__
+    // Qt passes the events not processed by the child to its parent, check that
+    // it doesn't send wxEVT_SET_CURSOR for itself then.
+    const bool skipMotion = childHasCursor;
+#else
+    const bool skipMotion = false;
+#endif
+
+    int motionCount = 0;
+    child->Bind(wxEVT_MOTION, [&](wxMouseEvent& event)
+        {
+            motionCount++;
+            event.Skip(skipMotion);
+        });
+
+    wxUIActionSimulator sim;
+    const auto moveTo = [&](const wxPoint& pos)
+    {
+        motionCount = 0;
+        sim.MouseMove(child->ClientToScreen(pos));
+        return WaitFor("mouse motion", [&]() { return motionCount > 0; });
+    };
+
+    REQUIRE( moveTo(wxPoint(5, 5)) );
+
+    int count = 0;
+    wxPoint pos;
+    m_window->Bind(wxEVT_SET_CURSOR, [&](wxSetCursorEvent& event)
+        {
+            count++;
+            pos = event.GetPosition();
+            event.Skip();
+        });
+
+    REQUIRE( moveTo(wxPoint(10, 10)) );
+
+    if ( childHasCursor )
+    {
+        CHECK( count == 0 );
+    }
+    else
+    {
+        CHECK( count > 0 );
+        CHECK( pos == childPos + wxPoint(10, 10) );
+    }
+
+    // It must not be sent while the mouse is captured.
+    child->CaptureMouse();
+    count = 0;
+    CHECK( moveTo(wxPoint(15, 15)) );
+    CHECK( count == 0 );
+    child->ReleaseMouse();
+#endif // wxUSE_UIACTIONSIMULATOR && !__WXOSX__
+}
+
 TEST_CASE_METHOD(WindowTestCase, "Window::MouseWheel", "[window]")
 {
 #if wxUSE_UIACTIONSIMULATOR
