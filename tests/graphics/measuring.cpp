@@ -392,6 +392,28 @@ wxPoint GetDrawnTextPosition(wxLayoutDirection dir, Func drawText)
 
 } // anonymous namespace
 
+TEST_CASE("wxDC::DrawTextRTLPosition", "[dc][text]")
+{
+    const auto getTextPosition = [](wxLayoutDirection dir)
+    {
+        return GetDrawnTextPosition(dir, [](wxMemoryDC& dc)
+        {
+            // Use big scale to make a single logical unit many pixels big.
+            dc.SetUserScale(10, 10);
+            dc.SetFont(wxFont(wxFontInfo(12)));
+            dc.SetTextForeground(*wxBLACK);
+            dc.DrawText("H", 3, 3);
+        });
+    };
+
+    // In RTL layout the text must be at the same distance from the right side.
+    // This letter is symmetric, but allow for small differences.
+    const wxPoint posLTR = getTextPosition(wxLayout_LeftToRight);
+    const wxPoint posRTL = getTextPosition(wxLayout_RightToLeft);
+    CHECK( abs(posRTL.x - posLTR.x) <= 2 );
+    CHECK( posRTL.y == posLTR.y );
+}
+
 #ifdef TEST_GC
 
 TEST_CASE("wxGC::DrawTextFractionalPosition", "[gc][text]")
