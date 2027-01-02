@@ -300,20 +300,61 @@ void wxWindowQt::QtSendSetCursorEvent(wxWindowQt* win, const wxPoint& posClient)
         const bool processedEvtSetCursor = win->HandleWindowEvent(event);
         if ( processedEvtSetCursor && event.HasCursor() )
         {
-            win->SetCursor(event.GetCursor());
+            // Don't call SetCursor() here, as this would replace the cursor of
+            // the window itself, which has to be restored later.
+            win->QtSetEventCursor(event.GetCursor());
         }
         else
         {
+            win->QtResetEventCursor();
+
             // Notice that GetCursor() can return an invalid cursor even if the window already
             // has a valid cursor set at the Qt level. Don't override it if this is the case.
             const bool hasCursor = win->GetHandle()->testAttribute(Qt::WA_SetCursor);
 
-            if ( !hasCursor || (!wxIsBusy() && !win->GetParent()) )
+            if ( !hasCursor )
             {
                 win->SetCursor( *wxSTANDARD_CURSOR );
             }
         }
     }
+}
+
+void wxWindowQt::QtSetWidgetCursor(const wxCursor& cursor)
+{
+    QWidget* const widget = GetHandle();
+
+    if ( !m_qtCursorChanged )
+    {
+        m_qtCursorChanged = true;
+
+        if ( widget->testAttribute(Qt::WA_SetCursor) )
+            m_qtDefaultCursor.reset(new QCursor(widget->cursor()));
+    }
+
+    if ( cursor.IsOk() )
+        widget->setCursor(cursor.GetHandle());
+    else if ( m_qtDefaultCursor )
+        widget->setCursor(*m_qtDefaultCursor);
+    else
+        widget->unsetCursor();
+}
+
+void wxWindowQt::QtSetEventCursor(const wxCursor& cursor)
+{
+    m_qtUsesEventCursor = true;
+
+    QtSetWidgetCursor(cursor);
+}
+
+void wxWindowQt::QtResetEventCursor()
+{
+    if ( !m_qtUsesEventCursor )
+        return;
+
+    m_qtUsesEventCursor = false;
+
+    QtSetWidgetCursor(GetCursor());
 }
 
 static wxWindowQt *s_capturedWindow = nullptr;
@@ -333,6 +374,8 @@ void wxWindowQt::Init()
     m_qtPainter.reset(new QPainter());
 
     m_mouseInside = false;
+    m_qtUsesEventCursor = false;
+    m_qtCursorChanged = false;
 
 #if wxUSE_ACCEL
     m_qtShortcutHandler.reset(new wxQtShortcutHandler(this));
@@ -699,14 +742,8 @@ void wxWindowQt::WXUpdateCursor()
     wxWindowBase::WXUpdateCursor();
 
     // The cursor can be set before Create(), PostCreation() will use it then.
-    if ( !GetHandle() )
-        return;
-
-    const wxCursor cursor = GetCursor();
-    if ( cursor.IsOk() )
-        GetHandle()->setCursor(cursor.GetHandle());
-    else
-        GetHandle()->unsetCursor();
+    if ( GetHandle() )
+        QtSetWidgetCursor(GetCursor());
 }
 
 bool wxWindowQt::SetFont( const wxFont &font )

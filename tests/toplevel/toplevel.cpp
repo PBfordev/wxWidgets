@@ -22,6 +22,9 @@
 #endif // WX_PRECOMP
 
 #include "testableframe.h"
+#include "waitfor.h"
+
+#include "wx/uiaction.h"
 
 class DestroyOnScopeExit
 {
@@ -115,3 +118,67 @@ TEST_CASE("wxTopLevel::ShowEvent", "[tlw][show][event]")
 
     CHECK( countShow.WaitEvent() );
 }
+
+#if wxUSE_UIACTIONSIMULATOR
+
+// Check that moving the mouse doesn't change the cursor set for the window.
+TEST_CASE("wxTopLevel::SetCursor", "[tlw][cursor]")
+{
+    if ( !EnableUITests() )
+        return;
+
+    wxFrame* const frame = new wxFrame(nullptr, wxID_ANY, "Cursor test",
+                                       wxDefaultPosition, wxSize(300, 200));
+    DestroyOnScopeExit destroy(frame);
+
+    EventCounter countShow(frame, wxEVT_SHOW);
+    frame->Show();
+    countShow.WaitEvent();
+
+    const wxCursor cursor(wxCURSOR_CROSS);
+    frame->SetCursor(cursor);
+
+    wxUIActionSimulator sim;
+    EventCounter countMotion(frame, wxEVT_MOTION);
+    const auto moveTo = [&](int x, int y)
+    {
+        countMotion.Clear();
+        sim.MouseMove(frame->ClientToScreen(wxPoint(x, y)));
+
+        // Don't use WaitEvent() here, as there can be more than one event.
+        return WaitFor("mouse motion",
+                       [&]() { return countMotion.GetCount() > 0; });
+    };
+
+    SECTION("Without wxEVT_SET_CURSOR handler")
+    {
+        REQUIRE( moveTo(50, 50) );
+        CHECK( frame->GetCursor().IsSameAs(cursor) );
+
+        REQUIRE( moveTo(60, 60) );
+        CHECK( frame->GetCursor().IsSameAs(cursor) );
+    }
+
+    SECTION("With wxEVT_SET_CURSOR handler")
+    {
+        bool cursorSetByHandler = false;
+        frame->Bind(wxEVT_SET_CURSOR, [&](wxSetCursorEvent& event)
+            {
+                cursorSetByHandler = event.GetX() < 100;
+                if ( cursorSetByHandler )
+                    event.SetCursor(wxCursor(wxCURSOR_SIZEWE));
+                else
+                    event.Skip();
+            });
+
+        REQUIRE( moveTo(50, 50) );
+        CHECK( cursorSetByHandler );
+        CHECK( frame->GetCursor().IsSameAs(cursor) );
+
+        REQUIRE( moveTo(150, 50) );
+        CHECK( !cursorSetByHandler );
+        CHECK( frame->GetCursor().IsSameAs(cursor) );
+    }
+}
+
+#endif // wxUSE_UIACTIONSIMULATOR
