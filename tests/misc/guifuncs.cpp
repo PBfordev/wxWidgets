@@ -25,6 +25,7 @@
 #include "wx/clipbrd.h"
 #include "wx/dataobj.h"
 #include "wx/filedlg.h"
+#include "wx/filename.h"
 #include "wx/panel.h"
 
 #if defined(__WXMSW__) && wxUSE_PRINTING_ARCHITECTURE
@@ -511,6 +512,43 @@ TEST_CASE("GUI::FileDialogKeepFilename", "[guifuncs]")
     dlg.SetWildcard("Images (*.png)|*.png|All files|*");
     CHECK( dlg.GetFilename() == filename );
 }
+
+TEST_CASE("GUI::FileDialogGetWildcard", "[guifuncs]")
+{
+    const wxString wildcard("Text files (*.txt)|*.txt|"
+                            "Images (*.png)|*.png|"
+                            "All files|*");
+    wxFileDialog dlg(nullptr, "", "", "", wildcard);
+    CHECK( dlg.GetWildcard() == wildcard );
+
+    // This uses the wildcard given when creating the dialog.
+    dlg.SetFilterIndexFromExt("png");
+    CHECK( dlg.GetFilterIndex() == 1 );
+}
+
+TEST_CASE("GUI::FileDialogGetMessage", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "First");
+    CHECK( dlg.GetMessage() == "First" );
+
+    dlg.SetMessage("Second");
+    CHECK( dlg.GetMessage() == "Second" );
+}
+
+#ifdef __WXQT__
+
+// The other ports may return the directory in another form.
+TEST_CASE("GUI::FileDialogGetDirectory", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "", "/");
+    CHECK( dlg.GetDirectory() == "/" );
+
+    const wxString dir = wxFileName::GetTempDir();
+    dlg.SetDirectory(dir);
+    CHECK( dlg.GetDirectory() == dir );
+}
+
+#endif // __WXQT__
 
 TEST_CASE("GUI::FileDialogSetWildcard", "[guifuncs]")
 {

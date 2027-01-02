@@ -150,8 +150,13 @@ bool wxFileDialog::Create(wxWindow *parent,
                           const wxSize& sz,
                           const wxString& name)
 {
+    if ( !wxFileDialogBase::Create(parent, message, defaultDir, defaultFile,
+                                   wildCard, style, pos, sz, name) )
+        return false;
+
+    // Use m_wildCard, which always has a description, unlike wildCard itself.
     m_qtWindow = new wxQtFileDialog( parent, this, message, defaultDir,
-                                     defaultFile, wildCard, style);
+                                     defaultFile, m_wildCard, style);
 
     return wxTopLevelWindow::Create( parent, wxID_ANY, message, pos, sz, style, name );
 }
@@ -211,12 +216,14 @@ int wxFileDialog::GetFilterIndex() const
         dialog->nameFilters().indexOf(dialog->selectedNameFilter())
     );
 
-    // There may be no filters at all.
+    // Some native dialogs may not know the selected filter at all.
     return index == -1 ? m_filterIndex : index;
 }
 
 void wxFileDialog::SetMessage(const wxString& message)
 {
+    wxFileDialogBase::SetMessage(message);
+
     GetQFileDialog()->setLabelText(QFileDialog::LookIn, wxQtConvertString(message));
 }
 
@@ -227,6 +234,8 @@ void wxFileDialog::SetPath(const wxString& path)
 
 void wxFileDialog::SetDirectory(const wxString& dir)
 {
+    wxFileDialogBase::SetDirectory(dir);
+
     GetQFileDialog()->setDirectory(wxQtConvertString(dir));
 }
 
