@@ -289,6 +289,10 @@ static const char WINDOW_POINTER_PROPERTY_NAME[] = "wxWindowPointer";
 /* static */
 void wxWindowQt::QtSendSetCursorEvent(wxWindowQt* win, const wxPoint& posClient)
 {
+    // As in wxMSW and wxGTK, don't change the cursor while the mouse is captured.
+    if ( GetCapture() )
+        return;
+
     // The cursors returned by the handlers of the parents must not be used for
     // this window. They could still be set, as we don't get any event when the
     // mouse enters a child of a scrolled window.

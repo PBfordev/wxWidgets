@@ -441,6 +441,13 @@ TEST_CASE_METHOD(WindowTestCase, "Window::SetCursorEventParent", "[window][curso
         CHECK( count > 0 );
         CHECK( pos == childPos + wxPoint(10, 10) );
     }
+
+    // It must not be sent while the mouse is captured.
+    child->CaptureMouse();
+    count = 0;
+    CHECK( moveTo(wxPoint(15, 15)) );
+    CHECK( count == 0 );
+    child->ReleaseMouse();
 #endif // wxUSE_UIACTIONSIMULATOR && !__WXOSX__
 }
 
