@@ -337,7 +337,10 @@ void wxWindowQt::QtSendSetCursorEvent(wxWindowQt* win, const wxPoint& posClient)
 
 void wxWindowQt::QtSetWidgetCursor(const wxCursor& cursor)
 {
-    QWidget* const widget = GetHandle();
+    // As in wxMSW and wxGTK, only use the cursor for the client area. This also
+    // is the only way to change it for QTextEdit, which sets its own cursor for
+    // its viewport.
+    QWidget* const widget = QtGetClientWidget();
 
     if ( !m_qtCursorChanged )
     {
