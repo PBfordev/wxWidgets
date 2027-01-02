@@ -300,26 +300,35 @@ void wxWindowQt::QtSendSetCursorEvent(wxWindowQt* win, const wxPoint& posClient)
 
     const wxRect rect(win->GetClientAreaOrigin(), win->GetClientSize());
 
-    if ( rect.Contains(posClient) )
-    {
-        wxSetCursorEvent event( posClient.x , posClient.y );
-        event.SetId(win->GetId());
-        event.SetEventObject(win);
+    if ( !rect.Contains(posClient) )
+        return;
 
-        const bool processedEvtSetCursor = win->HandleWindowEvent(event);
-        if ( processedEvtSetCursor && event.HasCursor() )
+    const wxPoint posScreen = win->ClientToScreen(posClient);
+
+    // As in wxMSW and wxGTK, also ask the parents if the window itself doesn't
+    // have any cursor.
+    for ( wxWindowQt* w = win; w; w = w->GetParent() )
+    {
+        const wxPoint pos = w->ScreenToClient(posScreen);
+        wxSetCursorEvent event( pos.x , pos.y );
+        event.SetId(w->GetId());
+        event.SetEventObject(w);
+
+        if ( w->HandleWindowEvent(event) && event.HasCursor() )
         {
             // Don't call SetCursor() here, as this would replace the cursor of
             // the window itself, which has to be restored later.
             win->QtSetEventCursor(event.GetCursor());
+            return;
         }
-        else
-        {
-            // Nothing else to do if the window doesn't have any cursor, Qt uses
-            // the cursor of its parent in this case.
-            win->QtResetEventCursor();
-        }
+
+        if ( w->GetCursor().IsOk() || w->IsTopLevel() )
+            break;
     }
+
+    // Nothing else to do if the window doesn't have any cursor, Qt uses the
+    // cursor of its parent in this case.
+    win->QtResetEventCursor();
 }
 
 void wxWindowQt::QtSetWidgetCursor(const wxCursor& cursor)
@@ -1899,10 +1908,11 @@ bool wxWindowQt::QtHandleMouseEvent ( QWidget *handler, QMouseEvent *event )
     // Use screen position as the event might originate from a different
     // Qt window than this one.
 #if QT_VERSION_MAJOR >= 6
-    const wxPoint mousePos = ScreenToClient(wxQtConvertPoint(event->globalPosition().toPoint()));
+    const QPoint globalPos = event->globalPosition().toPoint();
 #else
-    const wxPoint mousePos = ScreenToClient(wxQtConvertPoint(event->globalPos()));
+    const QPoint globalPos = event->globalPos();
 #endif
+    const wxPoint mousePos = ScreenToClient(wxQtConvertPoint(globalPos));
 
     wxMouseEvent e( wxType );
     e.SetEventObject(this);
@@ -1926,7 +1936,24 @@ bool wxWindowQt::QtHandleMouseEvent ( QWidget *handler, QMouseEvent *event )
 
         static QWidget* s_targetHandler = nullptr;
 
-        QtSendSetCursorEvent(this, mousePos);
+        // Qt also sends us the events not processed by our children, but they
+        // have already dealt with the cursor in this case. Note that we can't
+        // use mousePos here, as it is mirrored in RTL layout.
+        bool isOverChild = false;
+        for ( QWidget* child = handler->childAt(handler->mapFromGlobal(globalPos));
+              child && child != handler;
+              child = child->parentWidget() )
+        {
+            const wxWindowQt* const win = QtRetrieveWindowPointer(child);
+            if ( win && win != this && child->isEnabled() )
+            {
+                isOverChild = true;
+                break;
+            }
+        }
+
+        if ( !isOverChild )
+            QtSendSetCursorEvent(this, mousePos);
 
         const auto qtMousePos = wxQtConvertPoint(mousePos);
 
