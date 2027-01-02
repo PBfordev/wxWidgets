@@ -19,6 +19,7 @@
 #include "wx/dirdlg.h"
 
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QLineEdit>
 
 class wxQtFileDialog : public wxQtEventSignalHandler< QFileDialog, wxDialog >
 {
@@ -48,28 +49,79 @@ public:
 
     void SetWildcard(const wxString& wildCard)
     {
-        QStringList wildCards = wxQtConvertString(wildCard).split("|");
         QStringList filters;
-        for (int i=0; i<wildCards.size()-1; i+=2)
+
+        // Don't set any filters at all if there is no wildcard.
+        if (!wildCard.empty())
         {
-            // discard everything after first (
-            QString name = wildCards.at(i);
-            name = name.left(name.indexOf("("));
+            wxArrayString descriptions, patterns;
+            const int count = wxParseCommonDialogsFilter(wildCard, descriptions, patterns);
+            for (int i = 0; i < count; i++)
+            {
+                QString name = wxQtConvertString(descriptions[i]).trimmed();
+                QString filter = wxQtConvertString(patterns[i]);
 
-            // replace filter ; separator with qt style space
-            QString filter = wildCards.at(i+1);
-            filter.replace(";", " ");
+                // Qt needs the patterns in parentheses at the end, so discard
+                // them if they are already there, but keep any other text, as
+                // it can be the only difference between two descriptions.
+                const auto pos = name.lastIndexOf("(");
+                if (pos != -1 && name.endsWith(")"))
+                {
+                    const QString last = name.mid(pos + 1, name.length() - pos - 2);
+                    if (last.contains("*") || last == filter)
+                        name = name.left(pos).trimmed();
+                }
 
-            filters += name + " (" + filter + ")";
+                // replace filter ; separator with qt style space
+                filter.replace(";", " ");
+
+                filters += name + " (" + filter + ")";
+            }
         }
 
-        setNameFilters(filters);
+        ChangeFilters([&]() { setNameFilters(filters); });
+    }
+
+    void SelectFilter(const QString& filter)
+    {
+        ChangeFilters([&]() { selectNameFilter(filter); });
+    }
+
+    // Return true if the filters were changed since showing the dialog.
+    bool IsFilterPending() const { return m_filterPending; }
+
+    virtual void setVisible(bool visible) override
+    {
+        wxQtEventSignalHandler<QFileDialog, wxDialog>::setVisible(visible);
+
+        if (visible)
+            m_filterPending = false;
     }
 
     void changeDirectory()
     {
         wxSetWorkingDirectory(wxQtConvertString(directory().absolutePath()));
     }
+
+private:
+    template <typename Func>
+    void ChangeFilters(Func func)
+    {
+        // Selecting a filter replaces the extension of the file name in Qt's
+        // own save dialog, but this should be only done when the user does it,
+        // so restore the name. There is no such control in the native dialogs.
+        QLineEdit* const edit = findChild<QLineEdit*>("fileNameEdit");
+        const QString name = edit ? edit->text() : QString();
+
+        func();
+
+        if (edit && edit->text() != name)
+            edit->setText(name);
+
+        m_filterPending = !isVisible();
+    }
+
+    bool m_filterPending = true;
 };
 
 wxIMPLEMENT_DYNAMIC_CLASS(wxFileDialog, wxDialog);
@@ -98,8 +150,13 @@ bool wxFileDialog::Create(wxWindow *parent,
                           const wxSize& sz,
                           const wxString& name)
 {
+    if ( !wxFileDialogBase::Create(parent, message, defaultDir, defaultFile,
+                                   wildCard, style, pos, sz, name) )
+        return false;
+
+    // Use m_wildCard, which always has a description, unlike wildCard itself.
     m_qtWindow = new wxQtFileDialog( parent, this, message, defaultDir,
-                                     defaultFile, wildCard, style);
+                                     defaultFile, m_wildCard, style);
 
     return wxTopLevelWindow::Create( parent, wxID_ANY, message, pos, sz, style, name );
 }
@@ -147,19 +204,26 @@ void wxFileDialog::GetFilenames(wxArrayString& files) const
 
 int wxFileDialog::GetFilterIndex() const
 {
-    int index = 0;
-    foreach (QString filter, GetQFileDialog()->nameFilters())
-    {
-        if (filter == GetQFileDialog()->selectedNameFilter())
-            return index;
-        index++;
-    }
+    const wxQtFileDialog* const
+        dialog = static_cast<const wxQtFileDialog*>(GetQFileDialog());
 
-    return -1;
+    // Until they are shown, native dialogs may not know the selected filter or
+    // still return the one selected when they were shown the last time.
+    if (dialog->IsFilterPending())
+        return m_filterIndex;
+
+    const int index = static_cast<int>(
+        dialog->nameFilters().indexOf(dialog->selectedNameFilter())
+    );
+
+    // Some native dialogs may not know the selected filter at all.
+    return index == -1 ? m_filterIndex : index;
 }
 
 void wxFileDialog::SetMessage(const wxString& message)
 {
+    wxFileDialogBase::SetMessage(message);
+
     GetQFileDialog()->setLabelText(QFileDialog::LookIn, wxQtConvertString(message));
 }
 
@@ -170,6 +234,8 @@ void wxFileDialog::SetPath(const wxString& path)
 
 void wxFileDialog::SetDirectory(const wxString& dir)
 {
+    wxFileDialogBase::SetDirectory(dir);
+
     GetQFileDialog()->setDirectory(wxQtConvertString(dir));
 }
 
@@ -180,7 +246,19 @@ void wxFileDialog::SetFilename(const wxString& name)
 
 void wxFileDialog::SetWildcard(const wxString& wildCard)
 {
-    GetQFileDialog()->setNameFilter(wxQtConvertString(wildCard));
+    wxFileDialogBase::SetWildcard(wildCard);
+
+    // Use the default wildcard instead of the empty one, as QFileDialog could
+    // continue using the old filter if we just removed all of them.
+    static_cast<wxQtFileDialog*>(GetQFileDialog())->SetWildcard(
+        wildCard.empty() ? wxString::Format(_("All files (%s)|%s"),
+                                            wxFileSelectorDefaultWildcardStr,
+                                            wxFileSelectorDefaultWildcardStr)
+                         : wildCard
+    );
+
+    // The old index doesn't make sense for the new filters.
+    SetFilterIndex(0);
 }
 
 void wxFileDialog::SetFilterIndex(int filterIndex)
@@ -189,7 +267,8 @@ void wxFileDialog::SetFilterIndex(int filterIndex)
     if (filterIndex < 0 || filterIndex >= filters.size())
         return;
 
-    GetQFileDialog()->setNameFilter(filters.at(filterIndex));
+    m_filterIndex = filterIndex;
+    static_cast<wxQtFileDialog*>(GetQFileDialog())->SelectFilter(filters.at(filterIndex));
 }
 
 QFileDialog *wxFileDialog::GetQFileDialog() const

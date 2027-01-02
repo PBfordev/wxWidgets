@@ -24,6 +24,8 @@
 #include "wx/button.h"
 #include "wx/clipbrd.h"
 #include "wx/dataobj.h"
+#include "wx/filedlg.h"
+#include "wx/filename.h"
 #include "wx/panel.h"
 
 #if defined(__WXMSW__) && wxUSE_PRINTING_ARCHITECTURE
@@ -468,6 +470,127 @@ TEST_CASE("GUI::DataFormatCompare", "[guifuncs][dataformat]")
     CHECK( df != wxDF_INVALID );
 }
 #endif // wxUSE_DATAOBJ
+
+#if wxUSE_FILEDLG
+TEST_CASE("GUI::FileDialogFilterIndex", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "", "", "",
+                     "Text files (*.txt)|*.txt|"
+                     "Images (*.png;*.jpg)|*.png;*.jpg|"
+                     "All files|*");
+
+    // Selecting a filter must not remove the other ones, so check that it's
+    // possible to select another one later.
+    for ( int index : { 1, 2, 0 } )
+    {
+        INFO("Filter index: " << index);
+
+        dlg.SetFilterIndex(index);
+        CHECK( dlg.GetFilterIndex() == index );
+    }
+}
+
+TEST_CASE("GUI::FileDialogKeepFilename", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "", "", "data.csv",
+                     "Text files (*.txt)|*.txt|All files|*",
+                     wxFD_SAVE);
+
+    // This can be empty if the dialog doesn't know it before it is shown.
+    const wxString filename = dlg.GetFilename();
+
+    // Selecting a filter must not change the extension.
+    for ( int index : { 1, 0 } )
+    {
+        INFO("Filter index: " << index);
+
+        dlg.SetFilterIndex(index);
+        CHECK( dlg.GetFilename() == filename );
+    }
+
+    // And neither must setting the new ones.
+    dlg.SetWildcard("Images (*.png)|*.png|All files|*");
+    CHECK( dlg.GetFilename() == filename );
+}
+
+TEST_CASE("GUI::FileDialogGetWildcard", "[guifuncs]")
+{
+    const wxString wildcard("Text files (*.txt)|*.txt|"
+                            "Images (*.png)|*.png|"
+                            "All files|*");
+    wxFileDialog dlg(nullptr, "", "", "", wildcard);
+    CHECK( dlg.GetWildcard() == wildcard );
+
+    // This uses the wildcard given when creating the dialog.
+    dlg.SetFilterIndexFromExt("png");
+    CHECK( dlg.GetFilterIndex() == 1 );
+}
+
+TEST_CASE("GUI::FileDialogGetMessage", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "First");
+    CHECK( dlg.GetMessage() == "First" );
+
+    dlg.SetMessage("Second");
+    CHECK( dlg.GetMessage() == "Second" );
+}
+
+#ifdef __WXQT__
+
+// The other ports may return the directory in another form.
+TEST_CASE("GUI::FileDialogGetDirectory", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "", "/");
+    CHECK( dlg.GetDirectory() == "/" );
+
+    const wxString dir = wxFileName::GetTempDir();
+    dlg.SetDirectory(dir);
+    CHECK( dlg.GetDirectory() == dir );
+}
+
+#endif // __WXQT__
+
+TEST_CASE("GUI::FileDialogSetWildcard", "[guifuncs]")
+{
+    wxFileDialog dlg(nullptr, "", "", "", "*.txt");
+
+    const wxString wildcard("Text files (*.txt)|*.txt|"
+                            "Images (*.png;*.jpg)|*.png;*.jpg|"
+                            "All files|*");
+    dlg.SetWildcard(wildcard);
+    CHECK( dlg.GetWildcard() == wildcard );
+
+    // All the new filters must be available.
+    for ( int index : { 0, 2, 1 } )
+    {
+        INFO("Filter index: " << index);
+
+        dlg.SetFilterIndex(index);
+        CHECK( dlg.GetFilterIndex() == index );
+    }
+
+    dlg.SetWildcard("Project (v1)|*.prj|Project (v2)|*.prj");
+
+#ifdef __WXQT__
+    // The first of the new filters must be selected, but e.g. wxMSW keeps the
+    // old index.
+    CHECK( dlg.GetFilterIndex() == 0 );
+#endif // __WXQT__
+
+    // And it must be possible to select those differing only in parentheses.
+    dlg.SetFilterIndex(1);
+    CHECK( dlg.GetFilterIndex() == 1 );
+
+#ifdef __WXQT__
+    // Empty wildcard is replaced with the default one.
+    dlg.SetWildcard("");
+    CHECK( dlg.GetFilterIndex() == 0 );
+
+    dlg.SetFilterIndex(1);
+    CHECK( dlg.GetFilterIndex() == 0 );
+#endif // __WXQT__
+}
+#endif // wxUSE_FILEDLG
 
 TEST_CASE("GUI::ParseFileDialogFilter", "[guifuncs]")
 {
