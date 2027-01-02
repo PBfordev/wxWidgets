@@ -36,6 +36,8 @@
 
 #include "asserthelper.h"
 
+#include <memory>
+
 // ----------------------------------------------------------------------------
 // helper for XXXTextExtent() methods
 // ----------------------------------------------------------------------------
@@ -246,6 +248,36 @@ TEST_CASE("wxDC::GetPartialTextExtent", "[dc][text-extent][partial]")
 }
 
 #ifdef TEST_GC
+
+#ifdef __WXQT__
+
+TEST_CASE("wxGC::CreateFontRoundSize", "[gc][font][text-extent]")
+{
+    std::unique_ptr<wxGraphicsContext>
+        gc(wxGraphicsRenderer::GetDefaultRenderer()->CreateMeasuringContext());
+    REQUIRE( gc );
+
+    const auto getWidth = [&gc](double sizeInPixels)
+    {
+        const wxGraphicsFont font = gc->CreateFont(sizeInPixels, "");
+        REQUIRE( !font.IsNull() );
+        gc->SetFont(font);
+
+        double width = 0.0;
+        gc->GetTextExtent("The quick brown fox", &width, nullptr);
+        return width;
+    };
+
+    // QFont only supports integer sizes, so check that the nearest one is used.
+    CHECK( getWidth(12.1) == getWidth(12.0) );
+    CHECK( getWidth(12.9) == getWidth(13.0) );
+    CHECK( getWidth(12.9) > getWidth(12.0) );
+
+    // And that too small sizes don't result in the default one.
+    CHECK( getWidth(0.1) < getWidth(5.0) );
+}
+
+#endif // __WXQT__
 
 TEST_CASE("wxGC::GetTextExtent", "[dc][text-extent]")
 {

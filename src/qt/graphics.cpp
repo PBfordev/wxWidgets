@@ -462,7 +462,15 @@ public:
           m_color(col.GetQColor())
     {
         m_font.setFamily(wxQtConvertString(facename));
-        m_font.setPixelSize(static_cast<int>(sizeInPixels));
+
+        // QFont only supports integer sizes in pixels, so use the nearest one,
+        // but don't let small sizes become 0, as Qt ignores it and would use
+        // the default size.
+        int size = wxRound(sizeInPixels);
+        if ( size == 0 && sizeInPixels > 0 )
+            size = 1;
+        m_font.setPixelSize(size);
+
         if ( flags & wxFONTFLAG_LIGHT )
             m_font.setWeight(QFont::Light);
         if ( flags & wxFONTFLAG_BOLD )
